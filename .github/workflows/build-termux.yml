@@ -1,0 +1,86 @@
+name: Build LiteRT-LM (Termux-compatible, aarch64 bionic, GPU)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Release tag to build (e.g. v0.18.0)"
+        default: "v0.18.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: google-ai-edge/LiteRT-LM
+          ref: ${{ inputs.ref }}
+          lfs: true
+
+      - name: Verify ref is a tag
+        run: |
+          git fetch --tags --force
+          git rev-parse -q --verify "refs/tags/${{ inputs.ref }}" > /dev/null \
+            || { echo "ERROR: '${{ inputs.ref }}' is not a release tag (e.g. v0.18.0)"; exit 1; }
+
+      - name: Setup Android NDK r28b
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r28b
+          link-to-sdk: false
+
+      - uses: bazel-contrib/setup-bazel@0.14.0
+        with:
+          bazelisk-cache: true
+          disk-cache: true
+          repository-cache: true
+
+      - name: Build
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: bazel build --config=android_arm64 --define=litert_runtime_link_mode=dynamic //runtime/engine:litert_lm_main
+
+      - name: Prepare files
+        run: |
+          mkdir bin core gpu out
+          V=${{ inputs.ref }}
+
+          # 1. binary
+          cp bazel-bin/runtime/engine/litert_lm_main bin/
+          ${{ steps.ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip bin/litert_lm_main || true
+          file bin/litert_lm_main
+          tar -czf out/litert_lm_main-$V-android-arm64.tar.gz -C bin litert_lm_main
+
+          # 2. core library (required)
+          cp prebuilt/android_arm64/libGemmaModelConstraintProvider.so core/
+          tar -czf out/litert_lm_core-$V-android-arm64.tar.gz -C core .
+
+          # 3. GPU libraries (skips core lib and libwebgpu_dawn.so)
+          for f in prebuilt/android_arm64/*.so; do
+            case "$(basename "$f")" in
+              libGemmaModelConstraintProvider.so|libwebgpu_dawn.so) ;;
+              *) cp "$f" gpu/ ;;
+            esac
+          done
+          tar -czf out/litert_lm_gpu-$V-android-arm64.tar.gz -C gpu .
+
+          (cd out && sha256sum * > SHA256SUMS.txt)
+          ls -lh out/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: litert_lm_main_termux
+          path: out/
+
+      - name: Upload to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.ref }}
+          name: LiteRT-LM ${{ inputs.ref }} (Termux, android arm64)
+          body: "Three archives for Termux (aarch64, bionic), built with NDK r28b. Extract all into one folder and run with LD_LIBRARY_PATH set to that folder. main = binary, core = required library, gpu = optional OpenCL GPU libraries."
+          files: out/*
