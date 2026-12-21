@@ -43,7 +43,7 @@ jobs:
       - name: Build
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
-        run: bazel build --config=android_arm64 --define=litert_runtime_link_mode=dynamic //runtime/engine:litert_lm_main
+        run: bazel build --config=android_arm64 --define=litert_runtime_link_mode=static //runtime/engine:litert_lm_main
 
       - name: Prepare files
         run: |
