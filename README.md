@@ -1,91 +1,92 @@
-# litert-lm-termux
+# LiteRT-LM for Termux
 
-Prebuilt [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) `litert_lm_main` for **Termux** on Android (aarch64, bionic libc), built with GitHub Actions and the Android NDK.
+A prebuilt [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) binary for running large language models on Android in [Termux](https://github.com/termux/termux-app), with CPU and GPU support.
 
-> Unofficial build. Not affiliated with or endorsed by Google. LiteRT-LM is licensed under Apache 2.0 by its authors; the prebuilt `.so` files are copied unmodified from the upstream repo.
+> This is an unofficial build and is not affiliated with or endorsed by Google.
 
 ## Requirements
 
-- Android phone with an **arm64** CPU. Check with `uname -m` in Termux; it should print `aarch64`.
-- [Termux](https://github.com/termux/termux-app)
-- A `.litertlm` model file (see the upstream README for supported models)
+- [Termux](https://github.com/termux/termux-app) on an arm64 Android device (`uname -m` prints `aarch64`)
+- A model in `.litertlm` format (see the [supported models](https://developers.google.com/edge/litert-lm/overview#supported-models))
 
-## Releases
-
-Each release has three archives:
-
-| Archive | Contents | Needed for |
-|---|---|---|
-| `litert_lm_main-<version>-android-arm64.tar.gz` | `litert_lm_main` binary | always |
-| `litert_lm_core-<version>-android-arm64.tar.gz` | `libGemmaModelConstraintProvider.so` | always (the binary will not start without it) |
-| `litert_lm_gpu-<version>-android-arm64.tar.gz` | OpenCL / WebGPU accelerator libraries | `--backend=gpu` only |
-
-`SHA256SUMS.txt` has checksums for the archives.
-
-## Install
+## Installation
 
 ```bash
 mkdir -p ~/litert-lm && cd ~/litert-lm
-V=v0.18.0
-B=https://github.com/jobians/litert-lm-termux/releases/download/$V
-for p in main core gpu; do
-  curl -L $B/litert_lm_$p-$V-android-arm64.tar.gz | tar -xz
-done
+curl -fL https://github.com/jobians/litert-lm-termux/releases/download/v0.21.0/litert_lm_main-v0.21.0-android-arm64.tar.gz | tar -xz
 ```
 
-For CPU only, skip `gpu` (loop over `main core`).
+For the latest version, see [Releases](https://github.com/jobians/litert-lm-termux/releases). Each release includes `SHA256SUMS.txt` for verifying downloads.
 
-## Run
+## Usage
+
+Each run answers one prompt and exits. Replace `model.litertlm` with the path to your model.
 
 ```bash
 cd ~/litert-lm
-LD_LIBRARY_PATH="$PWD" ./litert_lm_main \
-  --backend=cpu \
-  --model_path=/path/to/model.litertlm \
-  --input_prompt="Hello!"
+
+# CPU
+./litert_lm_main --backend=cpu --model_path=model.litertlm --input_prompt="Hello"
+
+# GPU (OpenCL)
+./litert_lm_main --backend=gpu --model_path=model.litertlm --input_prompt="Hello"
 ```
 
-Use `--backend=gpu` to run on the GPU. `LD_LIBRARY_PATH` must point at the folder that holds the `.so` files, because Android does not search the binary's own folder.
+<details>
+<summary><b>Older versions (before v0.21.0)</b></summary>
 
-Do not set `LD_LIBRARY_PATH=$PREFIX/lib`: Termux ships its own OpenCL/Vulkan stubs there, which can hide your phone's real GPU drivers.
+<br>
 
-Optional alias:
+Older releases need separate libraries for GPU support. Install into a separate folder so they don't mix with newer versions:
 
 ```bash
-echo 'alias litert="LD_LIBRARY_PATH=$HOME/litert-lm $HOME/litert-lm/litert_lm_main"' >> ~/.bashrc
+mkdir -p ~/litert-lm-0.18 && cd ~/litert-lm-0.18
+curl -fL https://github.com/jobians/litert-lm-termux/releases/download/v0.18.0/litert_lm_main-v0.18.0-android-arm64.tar.gz | tar -xz
 ```
 
-## Notes
-
-- `litert_lm_main` runs a single prompt and exits; it is not an interactive chat.
-- GPU is not always faster. On the author's test phone (MediaTek Mali), a small 270M-class model was faster on CPU, while a ~2B Gemma model was about 2x faster on GPU. Benchmark your own model:
-
-  ```bash
-  for b in cpu gpu; do
-    LD_LIBRARY_PATH="$PWD" ./litert_lm_main --backend=$b --model_path=MODEL \
-      --benchmark --benchmark_prefill_tokens=256 --benchmark_decode_tokens=128 --async=false \
-      2>&1 | grep -E "Prefill Speed|Decode Speed"
-  done
-  ```
-
-- Keep model files in Termux's home folder, not `/sdcard` (shared storage is slower and mounted noexec).
-- The harmless `EGLDisplay was not properly terminated` warning at exit can be ignored.
-- `libwebgpu_dawn.so` is not included. GPU worked through OpenCL without it on the author's phone; phones without a working OpenCL driver may need the upstream WebGPU libraries.
-
-## Build it yourself
-
-1. Fork or create a repo and add the workflow as `.github/workflows/build-termux.yml`.
-2. Go to **Actions → Run workflow** and enter an upstream release tag such as `v0.18.0`.
-3. Under **Settings → Actions → General → Workflow permissions**, select "Read and write" so the release step can publish.
-
-The workflow checks out `google-ai-edge/LiteRT-LM` at that tag and runs:
+For GPU support, also run:
 
 ```bash
-bazel build --config=android_arm64 --define=litert_runtime_link_mode=dynamic //runtime/engine:litert_lm_main
+curl -fL https://github.com/jobians/litert-lm-termux/releases/download/v0.18.0/litert_lm_gpu-v0.18.0-android-arm64.tar.gz | tar -xz
 ```
 
-It uses NDK r28b and takes a long time on a free runner.
+Run from that folder. GPU needs `LD_LIBRARY_PATH`:
 
-## Credits
+```bash
+# CPU
+./litert_lm_main --backend=cpu --model_path=model.litertlm --input_prompt="Hello"
 
-All code is from [google-ai-edge/LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM).
+# GPU
+LD_LIBRARY_PATH="$PWD" ./litert_lm_main --backend=gpu --model_path=model.litertlm --input_prompt="Hello"
+```
+
+</details>
+
+## Performance
+
+GPU usually takes longer to start, so CPU can be quicker for short replies. Add `--benchmark` to compare both backends on your device. For faster loading, keep models in Termux's home directory rather than `/sdcard`.
+
+Tested on an OPPO Reno 12 5G (MediaTek Dimensity 7300-Energy) with `v0.21.0` and Qwen3 0.6B:
+
+| Backend | Prefill (tokens/s) | Decode (tokens/s) |
+|---|---|---|
+| CPU | 5.71 | 2.72 |
+| GPU | 12.39 | 4.65 |
+
+These are single runs; results vary with the model, temperature and battery settings.
+
+## Troubleshooting
+
+| Problem | Solution |
+|---|---|
+| `EGLDisplay was not properly terminated` | This warning is harmless. |
+| GPU backend fails to start | Your device may lack a compatible OpenCL driver. Use the CPU backend. |
+| `Offset ... is greater than file size` | The model file is incomplete. Download it again. |
+
+## Building from Source
+
+Fork this repository, open **Actions → Run workflow**, and enter a LiteRT-LM release tag. New upstream releases are also built automatically every week; these builds are not tested on a device.
+
+## License
+
+LiteRT-LM is developed by Google and licensed under [Apache 2.0](https://github.com/google-ai-edge/LiteRT-LM/blob/main/LICENSE).
